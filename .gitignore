@@ -1,0 +1,5 @@
+/东亚银行实习/
+/data/
+.venv/
+__pycache__/
+*.pyc

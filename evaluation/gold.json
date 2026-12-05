@@ -1,0 +1,4 @@
+[
+{"file":"holdout/03-new-label.pdf","values":{"supplier":"Moss Arc Supply Ltd.","number":"QA-31001","date":"2026-11-18","currency":"CNY","net":"1,000.00","tax":"60.00","total":"1,160.00"},"risks":["amount"]},
+{"file":"holdout/04-alt-label.pdf","values":{"supplier":"Reed Moon Supply Ltd.","number":"QA-31002","date":"2026-11-18","currency":"CNY","net":"1,000.00","tax":"60.00","total":"1,060.00"},"risks":[]}
+]

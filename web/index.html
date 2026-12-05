@@ -1,0 +1,19 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FinDoc AI · 财务审单工作台</title><link rel="stylesheet" href="/style.css"></head><body>
+<header><div class="mast"><strong>FinDoc <i>AI</i></strong><span>金融智能审单与风险分析平台</span><a href="/purchase" style="color:white">采购交易工作台 ↗</a><select id="archive" aria-label="切换档案" hidden></select><label class="upload">＋ 上传 PDF<input id="upload" type="file" accept=".pdf,application/pdf"></label></div>
+<div id="context" hidden><div><small id="case"></small><h1 id="title"></h1></div><span id="state"></span><nav><button data-view="classify">分类</button><button data-view="parse">解析</button><button data-view="audit">审核</button></nav><button id="logs">处理记录</button></div></header>
+<main><div class="notice"><span role="status" id="message"></span><b id="dirty"></b></div>
+<section id="empty"><h1>供应商发票审核</h1><p>上传文字可复制的 PDF，整理正文页，再从规则结果核对原件。</p><small>单份文件最多 40 页，12 MB。演示材料位于项目 samples 文件夹。</small></section>
+<section id="classification" hidden><div class="panel"><div class="heading"><h2>材料页</h2><select id="group-filter" aria-label="筛选归属"><option value="all">全部归属</option><option value="body">发票 1 · 正文</option><option value="attachment">附件</option></select></div><div id="tiles"></div></div>
+<aside class="panel"><h2>整理归属</h2><p id="selection"></p><div class="buttons"><button id="select-all">全选筛选结果</button><button id="clear-selection">清空选择</button></div><hr><button id="to-body">归入发票 1</button> <button id="to-attachment">移入附件</button><p id="scope"></p><button id="save-pages" class="primary">确认分类并解析</button><button id="reset-pages">撤销未保存调整</button></aside></section>
+<div id="workspace" hidden><aside id="directory" class="panel"><h2>单据与页</h2><div id="tree"></div></aside>
+<section id="original" class="panel viewer"></section><section id="peer" class="panel viewer" hidden></section>
+<section id="parsing" class="panel" hidden><div class="heading"><h2>解析字段</h2><button id="back" hidden>返回该规则</button></div>
+<input id="field-search" type="search" placeholder="搜索字段名" aria-label="搜索字段名"><select id="field-filter" aria-label="字段筛选"><option value="all">全部字段</option><option value="missing">只看待确认项</option><option value="edited">只看人工修改项</option></select>
+<div class="scroll" id="fields"></div><div class="foot"><button class="primary" id="save-fields">保存字段并查看审核</button></div></section>
+<section id="auditing" class="panel" hidden><div class="heading"><h2>规则审核</h2><small id="counts"></small></div>
+<div class="filters"><input id="rule-search" type="search" placeholder="搜索规则名" aria-label="搜索规则名"><select id="rule-filter" aria-label="规则筛选"><option>全部</option><option>未通过</option><option>待补核</option></select></div><small id="visible-count"></small><div id="checks" class="scroll"></div>
+<div class="foot"><label>整票处理备注<textarea id="note" rows="2" placeholder="填写最终决定的依据"></textarea></label><div class="buttons"><button data-state="退回">退回发票</button><button data-state="通过" class="primary">通过发票</button></div></div></section></div></main>
+<dialog id="dialog"><div class="heading"><h2 id="dialog-title"></h2><button id="close-dialog">关闭</button></div><div id="dialog-body"></div></dialog>
+<script src="/desk.js"></script></body></html>
+
