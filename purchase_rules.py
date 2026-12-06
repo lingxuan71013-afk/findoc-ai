@@ -82,11 +82,17 @@ def evaluate(docs):
         for k,title in [("supplier","供方名称一致"),("buyer","采购方名称一致")]:compare(c,n,k,title)
         if n in invoices:compare(c,n,"currency","币种一致")
         skus=sorted({k.split("/")[1] for k in [*v,*vals[c]] if k.startswith("line/")})
-        if not skus:
+        uncoded=[[name,key] for name in (c,n) for key in vals[name] if key.startswith("row/") and key.endswith("/item")]
+        if uncoded:
+            add(n+"|items","商品明细","待补核","部分明细缺少可用于匹配的商品编码，请逐行核对。",uncoded)
+        elif not skus:
             add(n+"|items","商品明细","待补核","未识别带商品编码的明细表。",[[c,"contract"],[n,"contract"]])
         for sku in skus:
             for key,title in [("item","商品名称"),("unit","计量单位")]:
                 compare(c,n,f"line/{sku}/{key}",sku+" · "+title)
+            spec=f"line/{sku}/spec"
+            if spec in v or spec in vals[c]:
+                compare(c,n,spec,sku+" · 商品规格")
             if d["kind"]=="入库单":
                 # 单次到货可以少于订单数量。累计到货需要单独的跨批次规则。
                 k=f"line/{sku}/qty"

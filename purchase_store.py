@@ -63,7 +63,67 @@ def recheck(s,previous):
     s["status"]="待审核";s["note"]=""
 
 
+def import_files(db, cid, rev, files, *, single=False):
+    def current():
+        snapshot = state(db, cid)
+        if rev != snapshot["rev"]:
+            raise ValueError("交易已有更新，请刷新后重新核对。")
+        if snapshot["status"] in ("通过", "退回"):
+            raise ValueError("交易已完成，请先解锁。")
+        return snapshot
+
+    current()
+    known = {row[0] for row in db.execute("SELECT digest FROM purchase_files WHERE purchase=?", (cid,))}
+    pending, results = [], []
+    for name, data in files:
+        digest = hashlib.sha256(data).hexdigest()
+        if digest in known:
+            results.append(dict(name=name, status="重复"))
+            continue
+        try:
+            if not data.startswith(b"%PDF-"):
+                raise ValueError("请选择文字型 PDF。")
+            parsed = read_pages(data)
+        except Exception as exc:
+            reason = str(exc) if isinstance(exc, ValueError) else "无法读取 PDF，请检查是否加密或损坏。"
+            if single:
+                raise ValueError(reason) from exc
+            results.append(dict(name=name, status="失败", reason=reason))
+            continue
+        known.add(digest)
+        pending.append((name, digest, data, parsed))
+        results.append(dict(name=name, status="已导入"))
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        s = current()
+        if pending:
+            last_group = {}
+            for role in s["layout"].values():
+                kind = role["kind"]
+                last_group[kind] = max(last_group.get(kind, 0), role["group"])
+            added = []
+            for name, digest, data, parsed in pending:
+                fid = db.execute("INSERT INTO purchase_files(purchase,name,digest,bytes,pages) VALUES(?,?,?,?,?)",
+                                 (cid, name, digest, data, json.dumps(parsed, ensure_ascii=False))).lastrowid
+                groups = {}
+                for p in parsed:
+                    kind = p["kind"]
+                    if kind not in groups:
+                        last_group[kind] = groups[kind] = last_group.get(kind, 0) + 1
+                    pid = f"{fid}-{p['page']}"
+                    s["layout"][pid] = dict(kind=kind, group=groups[kind], rotation=0)
+                    added.append(dict(p, id=pid))
+            previous = s["docs"]
+            s["docs"] = {**previous, **summarize(added, s["layout"], {})}
+            recheck(s, previous)
+            save(db, cid, s, "补充上传 · " + pending[0][0] if single else f"批量导入 {len(pending)} 份材料")
+        return dict(rev=s["rev"], files=results)
+
+
 def mutate(db,cid,action,rev,payload=None,data=None,filename=None):
+    if action=="upload":
+        return import_files(db,cid,rev,[(filename,data)],single=True)
     with db:
         db.execute("BEGIN IMMEDIATE")
         s=state(db,cid)
@@ -71,23 +131,7 @@ def mutate(db,cid,action,rev,payload=None,data=None,filename=None):
         locked=s["status"] in ("通过","退回")
         if locked and action!="unlock":raise ValueError("交易已完成，请先解锁。")
         previous=s["docs"]
-        if action=="upload":
-            digest=hashlib.sha256(data).hexdigest()
-            if db.execute("SELECT 1 FROM purchase_files WHERE purchase=? AND digest=?",(cid,digest)).fetchone():return
-            if not data.startswith(b"%PDF-"):raise ValueError("请选择文字型 PDF。")
-            try:parsed=read_pages(data)
-            except ValueError:raise
-            except Exception as exc:raise ValueError("无法读取 PDF，请检查是否加密或损坏。") from exc
-            fid=db.execute("INSERT INTO purchase_files(purchase,name,digest,bytes,pages) VALUES(?,?,?,?,?)",
-                       (cid,filename,digest,data,json.dumps(parsed,ensure_ascii=False))).lastrowid
-            groups={}
-            for p in parsed:
-                kind=p["kind"]
-                if kind not in groups:
-                    groups[kind]=1+max((x["group"] for x in s["layout"].values() if x["kind"]==kind),default=0)
-                s["layout"][f"{fid}-{p['page']}"]=dict(kind=kind,group=groups[kind],rotation=0)
-            message="补充上传 · "+filename
-        elif action=="layout":
+        if action=="layout":
             layout=payload["layout"]
             if set(layout)!=set(s["layout"]):raise ValueError("页面列表已变化。")
             for v in layout.values():
@@ -128,7 +172,7 @@ def mutate(db,cid,action,rev,payload=None,data=None,filename=None):
             if not locked:raise ValueError("当前交易已可编辑。")
             s["status"]="待审核";message="解锁交易"
         else:raise ValueError("未知操作。")
-        if action in ("layout","rerun","upload"):
+        if action in ("layout","rerun"):
             s["docs"]=summarize(pages(db,cid),s["layout"],previous)
-        if action in ("layout","rerun","upload","fields"):recheck(s,previous)
+        if action in ("layout","rerun","fields"):recheck(s,previous)
         save(db,cid,s,message)

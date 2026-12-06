@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FinDoc AI · 采购交易审核</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/purchase.css"></head><body>
 <header><div class="mast"><strong>FinDoc <i>AI</i></strong><span>采购交易审核</span><a href="/">单票工作台</a><select aria-label="交易" id="cases"></select><button id="new">新建交易</button><button id="examples">演示样本</button></div>
 <div id="bar" hidden><div><small id="ident"></small><h1 id="name"></h1></div><span class="badge" id="state"></span><nav id="tabs"></nav><button id="config">审核配置</button><button id="log">更新日志</button><button id="lock" hidden>解锁</button></div></header>
-<main><div class="notice"><span role="status" id="msg"></span><b id="dirty"></b></div>
+<div class="notice"><span role="status" id="msg"></span><progress id="importProgress" aria-label="导入进度" hidden></progress><b id="dirty"></b></div><main>
 <div id="start" class="panel"><h2>从一笔采购开始</h2><p>新建交易后，可一次选中合同、供应商发票和入库单。示例文件位于 samples / 采购交易。</p></div><div id="desk"></div></main>
 <input id="files" type="file" accept="application/pdf,.pdf" multiple hidden>
 <dialog id="modal"><div class="heading"><h2 id="mt"></h2><button id="close">关闭</button></div><div id="mb"></div></dialog><script src="/purchase.js"></script></body></html>

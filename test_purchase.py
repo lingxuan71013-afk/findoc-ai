@@ -4,7 +4,7 @@ from pathlib import Path
 from contextlib import closing
 from storage import connect
 from make_purchase_samples import material
-from purchase_store import create, detail, mutate, setup
+from purchase_store import create, detail, import_files, mutate, setup
 from purchase_rules import upper_amount
 from purchase_rules import evaluate
 from purchase_extract import read_pages, summarize
@@ -84,6 +84,21 @@ class Procurement(unittest.TestCase):
         self.assertEqual(upper_amount("壹拾陆万元整"),160000)
         self.assertIsNone(upper_amount("待商定"))
         self.assertIsNone(upper_amount("壹贰元整"))
+
+    def test_partial_batch_retry_and_stale_version(self):
+        content=material("采购合同",self.folder,batch="new").read_bytes()
+        files=[("坏文件.pdf",b"bad"),("新合同.pdf",content),("重命名.pdf",content)]
+        rev=self.get()["rev"]
+        result=import_files(self.db,self.cid,rev,files)
+        self.assertEqual([r["status"] for r in result["files"]],["失败","已导入","重复"])
+        self.assertEqual(result["rev"],rev+1)
+        with self.assertRaisesRegex(ValueError,"更新"):
+            import_files(self.db,self.cid,rev,files)
+        retry=import_files(self.db,self.cid,rev+1,files)
+        self.assertEqual([r["status"] for r in retry["files"]],["失败","重复","重复"])
+        self.assertEqual(retry["rev"],rev+1)
+        with closing(connect(self.folder/"cases.db")) as fresh:
+            self.assertEqual(len(detail(fresh,self.cid)["pages"]),6)
 
     def test_batch_layouts(self):
         totals=Counter()

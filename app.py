@@ -3,6 +3,8 @@ import json
 import os
 import re
 from contextlib import closing
+from email import policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -98,7 +100,9 @@ class Desk(BaseHTTPRequestHandler):
             if origin and origin != f"http://127.0.0.1:{self.server.server_port}":
                 raise ValueError("请在本地工作台提交。")
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 12*1024*1024:
+            batch = re.fullmatch(r"/api/purchases/(\d+)/batch", self.path)
+            limit = 12 * 1024 * 1024
+            if not 0 < length <= limit + (65536 if batch else 0):
                 raise ValueError("请选择 12 MB 以内的文件。")
             data = self.rfile.read(length)
             with closing(connect(DB)) as db:
@@ -106,6 +110,17 @@ class Desk(BaseHTTPRequestHandler):
                     purchases.setup(db)
                     if self.path=="/api/purchases":
                         cid=purchases.create(db,json.loads(data)["name"])
+                    elif batch:
+                        if self.headers.get_content_type() != "multipart/form-data":
+                            raise ValueError("请选择要导入的材料。")
+                        header = self.headers["Content-Type"].encode("ascii")
+                        form = BytesParser(policy=policy.default).parsebytes(b"Content-Type: " + header + b"\r\n\r\n" + data)
+                        files = [(unquote(p.get_filename())[:200], p.get_payload(decode=True))
+                                 for p in form.iter_parts() if p.get_filename() and p.get_param("name",header="content-disposition")=="file"]
+                        if not 1 <= len(files) <= 16 or any(not isinstance(raw,bytes) or len(raw)>limit for _,raw in files):
+                            raise ValueError("每批支持 1–16 份材料，每份最多 12 MB。")
+                        self.json(purchases.import_files(db, int(batch[1]), int(self.headers["X-Version"]), files))
+                        return
                     else:
                         route=re.fullmatch(r"/api/purchases/(\d+)/(upload|layout|fields|draft|finish|unlock|rerun)",self.path)
                         if not route:raise ValueError("操作不存在。")

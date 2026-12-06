@@ -14,9 +14,9 @@ else:
     pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"));FONT="STSong-Light"
 
 
-def material(kind, folder=OUT, batch="1205", fault=True, variant=0, receipt=0):
+def material(kind, folder=OUT, batch="1205", fault=True, variant=0, receipt=0, *, bulk=False):
     folder.mkdir(parents=True,exist_ok=True)
-    path=folder/(kind+(f"-{receipt:02d}" if receipt else "")+".pdf")
+    path=folder/((batch+"-" if bulk else "")+kind+(f"-{receipt:02d}" if receipt else "")+".pdf")
     c=Canvas(str(path),pagesize=(595,842),invariant=1)
     c.setTitle(kind+" · 测试材料")
     def line(x,y,text,size=12):
@@ -56,6 +56,9 @@ def material(kind, folder=OUT, batch="1205", fault=True, variant=0, receipt=0):
                 row.extend(extra)
         if kind in ("出库单","入库单","货权转移证明"):
             for row,loc in zip(rows,["库位 / 批号","A-03 / 2412","C-07 / 2412"]):row[-1]=loc
+        if bulk:
+            rows[0][:2]=["物料编码","物料名称"] if variant%2 else ["商品编码","商品名称"]
+            for row,spec in zip(rows,["规格型号","80g","0.5mm"]):row[4]=spec
         if variant%3==1:
             for row in rows:row[2],row[3]=row[3],row[2]
         c.saveState();c.setFillColorRGB(.92,.94,.91);c.rect(xs[0],y-27,xs[-1]-xs[0],27,fill=1,stroke=0);c.restoreState()
@@ -104,6 +107,9 @@ def material(kind, folder=OUT, batch="1205", fault=True, variant=0, receipt=0):
         line(46,310,"送货经办：顾舟　　　　　　　　仓库签收：方晴")
         c.rect(46,180,503,80);line(58,236,"点收记录：纸品存放 A 区，文具存放 C 区。",11)
         line(58,203,"复点签字：方晴　　　　　　　　采购核对：____________",11)
+        if bulk:
+            line(46,142,"签发日期：2026-12-4")
+            line(298,100,"签发日期：2026-12-04")
     elif kind=="出库单":
         y=attrs([("出库单号","CK-"+batch),("发货日期","2026-12-03"),("仓库","供方成品库")]+fields,699)
         table(y-18);line(46,360,"运输方式：同城配送。随货附签收联一份。")
@@ -117,6 +123,18 @@ def material(kind, folder=OUT, batch="1205", fault=True, variant=0, receipt=0):
 
 
 if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser(description="生成虚构的采购审单样本")
+    parser.add_argument("--packets",type=int,help="每组生成合同、发票、入库单各一份")
+    parser.add_argument("--output",type=Path,default=OUT.parents[1]/"data"/"批量样本")
+    args=parser.parse_args()
+    if args.packets is not None:
+        if not 1<=args.packets<=999:parser.error("组数应在 1–999 之间")
+        for i in range(args.packets):
+            for kind in ("采购合同","供应商发票","入库单"):
+                material(kind,args.output,f"DEMO-{i+1:03}",fault=i%4==3,variant=i,bulk=True)
+        print(f"{args.packets*3} 份 PDF · {args.output.resolve()}")
+        raise SystemExit
     for kind in ("采购合同","供应商发票","入库单"):material(kind)
     for kind in ("采购合同","供应商发票","出库单","货权转移证明"):
         material(kind,OUT.parent/"到货交接",batch="1210",fault=False,variant=3)

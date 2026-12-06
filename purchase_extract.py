@@ -1,5 +1,6 @@
 """采购材料的页分类、要素及网格明细提取。坐标始终基于上传原页。"""
 import re
+from datetime import date
 from io import BytesIO
 import pdfplumber
 from fields import LABELS, PATTERNS, MONEY, AMOUNT
@@ -9,13 +10,19 @@ NAMES = dict(LABELS, contract="合同编号", buyer="采购方", date_signed="�
              terms="付款条款", delivery="入库单号", received="收货日期", warehouse="仓库",
              upper="大写金额", signer="签署人", buyer_seal="采购方签章", seller_seal="供方签章",
              outbound="出库单号", shipped="发货日期", transfer="货权证明号", transferred="转移日期",
-             item="商品名称", qty="数量", unit="单位")
+             item="商品名称", qty="数量", unit="单位", spec="商品规格", issued="签发日期")
+TABLE_LABELS = {
+    "sku": ("商品编码","物料编码","产品编码"),
+    "item": ("商品名称","物料名称","产品名称","名称","品名"),
+    "spec": ("商品规格","规格型号","规格","型号"),
+    "qty": ("数量","产品数量"), "unit": ("单位","计量单位")
+}
 SCHEMA = {
     "采购合同": ("contract","supplier","buyer","date_signed","currency","total","upper","terms","signer","buyer_seal","seller_seal"),
     "供应商发票": (*LABELS,"contract","buyer"),
-    "入库单": ("delivery","contract","supplier","buyer","received","warehouse"),
-    "出库单": ("outbound","contract","supplier","buyer","shipped","warehouse"),
-    "货权转移证明": ("transfer","contract","supplier","buyer","transferred"),
+    "入库单": ("delivery","contract","supplier","buyer","received","warehouse","issued"),
+    "出库单": ("outbound","contract","supplier","buyer","shipped","warehouse","issued"),
+    "货权转移证明": ("transfer","contract","supplier","buyer","transferred","issued"),
     "附件": ()
 }
 EXTRA = {"supplier":"供方|销方|销售方","total":"合同金额|价税合计","buyer":"买方|需方|购买方",
@@ -47,6 +54,12 @@ def read_pages(data):
             hits=[]
             def evidence(key,value,raw,box):
                 x,y,r,b=box
+                if key=="issued":
+                    parts=re.fullmatch(r"(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?",value)
+                    try:
+                        value=date(*map(int,parts.groups())).isoformat() if parts else ""
+                    except ValueError:
+                        value=""
                 hits.append(dict(key=key,value=value,raw=raw,page=n,
                                  box=[x-p.bbox[0],y-p.bbox[1],r-p.bbox[0],b-p.bbox[1]]))
             segments=[]
@@ -75,10 +88,12 @@ def read_pages(data):
                             evidence(key,v if key not in MONEY or AMOUNT.fullmatch(v) else "",raw,
                                      [ln["x0"],ln["top"],ln["x1"],ln["bottom"]])
                             break
-            for t in p.find_tables():
+            for table_no,t in enumerate(p.find_tables(),1):
                 rows=t.extract()
                 if not rows or not rows[0]:continue
-                if "商品编码" not in rows[0]:
+                columns = {key: i for i, cell in enumerate(rows[0])
+                           for key, names in TABLE_LABELS.items() if "".join((cell or "").split()) in names}
+                if "item" not in columns or len(columns)<2:
                     def field_key(cell):
                         token=(cell or "").strip().rstrip(":：")+"：x"
                         return next((key for key,patterns in PAT.items() if any(p.fullmatch(token) for p in patterns)),None)
@@ -96,16 +111,16 @@ def read_pages(data):
                             if raw and box and not field_key(raw):
                                 evidence(key,raw if key not in MONEY or AMOUNT.fullmatch(raw) else "",raw,box)
                     continue
-                heads=rows[0]
-                for cells,vals in zip(t.rows[1:],rows[1:]):
-                    sku=(vals[heads.index("商品编码")] or "").strip()
-                    if not sku:continue
-                    for key in ("item","qty","unit"):
-                        if NAMES[key] not in heads:continue
-                        idx=heads.index(NAMES[key])
+                for row_no,(cells,vals) in enumerate(zip(t.rows[1:],rows[1:]),1):
+                    item=(vals[columns["item"]] or "").strip()
+                    sku=(vals[columns["sku"]] or "").strip() if "sku" in columns else ""
+                    if not (sku or item) or item in ("合计","总计"):continue
+                    prefix="line/"+sku if sku and not any(c in sku for c in "/|") else f"row/{n}/{table_no}/{row_no}"
+                    for key,idx in columns.items():
+                        if key=="sku":continue
                         if cells.cells[idx] and vals[idx]:
                             v=vals[idx].replace("\n"," ").strip()
-                            evidence("line/"+sku+"/"+key,v,v,cells.cells[idx])
+                            evidence(prefix+"/"+key,v,v,cells.cells[idx])
             out.append(dict(page=n,width=p.width,height=p.height,kind=kind,hits=hits,text=bool(lines)))
     if not any(p["text"] for p in out):
         raise ValueError("没有可复制文字，请上传文字型 PDF。")
@@ -124,7 +139,9 @@ def summarize(pages,layout,previous):
         for key in SCHEMA[kind]:fields.setdefault(key,{"evidence":[]})
         for hit in p["hits"]:
             key=hit["key"]
-            if key in SCHEMA[kind] or key.startswith("line/"):
+            if key.startswith("row/"):
+                key="row/"+p["id"]+"/"+key.split("/",2)[2]
+            if key in SCHEMA[kind] or key.startswith(("line/","row/")):
                 fields.setdefault(key,{"evidence":[]})["evidence"].append(dict(hit,pid=p["id"]))
     for name,d in docs.items():
         for key,f in d["fields"].items():
@@ -136,6 +153,10 @@ def summarize(pages,layout,previous):
             if old.get("manual"):
                 same=same and old["manual"]["pid"] in d["pages"]
                 if same:f["manual"]=old["manual"]
-            f.update(base=base,value=old["value"] if same else base,
-                     label=NAMES.get(key,key.split("/")[1]+" · "+NAMES.get(key.split("/")[-1],"") if "/" in key else key))
+            label=NAMES.get(key,key)
+            if key.startswith("line/"):
+                label=key.split("/")[1]+" · "+NAMES.get(key.rsplit("/",1)[1],"")
+            elif key.startswith("row/"):
+                label="第 "+key.split("/")[-2]+" 行 · "+NAMES[key.rsplit("/",1)[1]]
+            f.update(base=base,value=old["value"] if same else base,label=label)
     return docs
